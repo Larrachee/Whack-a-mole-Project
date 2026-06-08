@@ -173,3 +173,455 @@ void LED_Set(uint16_t data) {
     SR_LATCH_HI; 
 
 } 
+
+ 
+
+/* = LCD DISPLAY DRIVER = */ 
+
+ 
+
+#define SDA_HI (GPIOB->ODR |= (1<<7)) 
+
+#define SDA_LO (GPIOB->ODR &= ~(1<<7)) 
+
+#define SCL_HI (GPIOB->ODR |= (1<<6)) 
+
+#define SCL_LO (GPIOB->ODR &= ~(1<<6)) 
+
+ 
+
+void I2C_Wait(void) { Delay_us(5); } 
+
+ 
+
+void I2C_Start(void) { SDA_HI; SCL_HI; I2C_Wait(); SDA_LO; I2C_Wait(); SCL_LO; I2C_Wait(); } 
+
+void I2C_Stop(void) { SDA_LO; SCL_LO; I2C_Wait(); SCL_HI; I2C_Wait(); SDA_HI; I2C_Wait(); } 
+
+ 
+
+void I2C_Send(uint8_t data) { 
+
+    for(int i=7; i>=0; i--) { 
+
+        if(data & (1<<i)) SDA_HI; else SDA_LO; 
+
+        I2C_Wait(); SCL_HI; I2C_Wait(); SCL_LO; I2C_Wait(); 
+
+    } 
+
+    SDA_HI; I2C_Wait(); SCL_HI; I2C_Wait(); SCL_LO; I2C_Wait(); 
+
+} 
+
+ 
+
+void PCF_Write(uint8_t data) { 
+
+    I2C_Start(); 
+
+    I2C_Send(I2C_ADDR << 1); 
+
+    I2C_Send(data); 
+
+    I2C_Stop(); 
+
+} 
+
+ 
+
+void LCD_Nibble(uint8_t nib, uint8_t rs) { 
+
+    uint8_t val = (nib & 0xF0) | (rs & 0x01) | 0x08; 
+
+    PCF_Write(val | 0x04); 
+
+    Delay_us(50); 
+
+    PCF_Write(val & ~0x04); 
+
+    Delay_us(50); 
+
+} 
+
+ 
+
+void LCD_Raw(uint8_t nib) { 
+
+    uint8_t val = (nib << 4) | 0x08; 
+
+    PCF_Write(val | 0x04); 
+
+    Delay_us(50); 
+
+    PCF_Write(val & ~0x04); 
+
+    Delay_us(50); 
+
+} 
+
+ 
+
+void LCD_Cmd(uint8_t cmd) { 
+
+    LCD_Nibble(cmd & 0xF0, 0); 
+
+    LCD_Nibble((cmd << 4) & 0xF0, 0); 
+
+    Delay_ms(2); 
+
+} 
+
+ 
+
+void LCD_Data(uint8_t data) { 
+
+    LCD_Nibble(data & 0xF0, 1); 
+
+    LCD_Nibble((data << 4) & 0xF0, 1); 
+
+    Delay_ms(1); 
+
+} 
+
+ 
+
+void LCD_String(char *str) { while (*str) LCD_Data(*str++); } 
+
+ 
+
+void LCD_Init(void) { 
+
+    GPIOB->MODER &= ~((3<<(6*2)) | (3<<(7*2))); 
+
+    GPIOB->MODER |=  ((1<<(6*2)) | (1<<(7*2))); 
+
+    GPIOB->OTYPER |= (1<<6) | (1<<7); 
+
+    GPIOB->OSPEEDR |= (3<<(6*2)) | (3<<(7*2)); 
+
+    GPIOB->ODR |= (1<<6) | (1<<7); 
+
+ 
+
+    Delay_ms(50); 
+
+ 
+
+    LCD_Raw(0x03); Delay_ms(5); 
+
+    LCD_Raw(0x03); Delay_ms(1); 
+
+    LCD_Raw(0x03); Delay_ms(1); 
+
+    LCD_Raw(0x02); Delay_ms(1); 
+
+ 
+
+    LCD_Cmd(0x28); 
+
+    LCD_Cmd(0x0C); 
+
+    LCD_Cmd(0x06); 
+
+    LCD_Cmd(0x01); 
+
+    Delay_ms(10); 
+
+} 
+
+ 
+
+void LCD_Show(int sc, int tm, int lv) { 
+
+    LCD_Cmd(0x80); 
+
+    LCD_String("Score:"); LCD_Data((sc/10)+'0'); LCD_Data((sc%10)+'0'); 
+
+    LCD_String(" Lv:"); LCD_Data(lv+'0'); 
+
+ 
+
+    LCD_Cmd(0xC0); 
+
+    LCD_String("Time:"); 
+
+    LCD_Data((tm/10)+'0'); LCD_Data((tm%10)+'0'); 
+
+    LCD_String("s "); 
+
+} 
+
+ 
+
+/* = INPUT BUTTON = */ 
+
+ 
+
+volatile uint32_t LastInt = 0; 
+
+ 
+
+void Btn_Check(int id) { 
+
+    if ((Tick - LastInt) > 150) { 
+
+        Input = id; 
+
+        LastInt = Tick; 
+
+    } 
+
+} 
+
+ 
+
+void EXTI0_IRQHandler(void) { if(EXTI->PR & (1<<0)) { Btn_Check(0); EXTI->PR |= (1<<0); } } 
+
+void EXTI1_IRQHandler(void) { if(EXTI->PR & (1<<1)) { Btn_Check(1); EXTI->PR |= (1<<1); } } 
+
+void EXTI2_IRQHandler(void) { if(EXTI->PR & (1<<2)) { Btn_Check(2); EXTI->PR |= (1<<2); } } 
+
+void EXTI3_IRQHandler(void) { if(EXTI->PR & (1<<3)) { Btn_Check(3); EXTI->PR |= (1<<3); } } 
+
+void EXTI9_5_IRQHandler(void) { if(EXTI->PR & (1<<6)) { Btn_Check(4); EXTI->PR |= (1<<6); } } 
+
+void EXTI15_10_IRQHandler(void) { 
+
+    if(EXTI->PR & (1<<12)) { Btn_Check(5); EXTI->PR |= (1<<12); } 
+
+    if(EXTI->PR & (1<<13)) { Btn_Check(6); EXTI->PR |= (1<<13); } 
+
+    if(EXTI->PR & (1<<14)) { Btn_Check(7); EXTI->PR |= (1<<14); } 
+
+    if(EXTI->PR & (1<<15)) { Btn_Check(8); EXTI->PR |= (1<<15); } 
+
+} 
+
+ 
+
+void Input_Init(void) { 
+
+    RCC->AHB1ENR |= (1 << 0) | (1 << 1); 
+
+    RCC->APB1ENR |= (1 << 0); 
+
+    RCC->APB2ENR |= (1 << 14); 
+
+ 
+
+    GPIOA->MODER &= ~(3 << (8*2)); 
+
+    GPIOA->PUPDR |= (1 << (8*2)); 
+
+ 
+
+    GPIOA->MODER &= ~((3<<(0*2))|(3<<(1*2))|(3<<(2*2))|(3<<(3*2))|(3<<(6*2))); 
+
+    GPIOA->PUPDR |=  ((1<<(0*2))|(1<<(1*2))|(1<<(2*2))|(1<<(3*2))|(1<<(6*2))); 
+
+ 
+
+    GPIOB->MODER &= ~((3<<(12*2))|(3<<(13*2))|(3<<(14*2))|(3<<(15*2))); 
+
+    GPIOB->PUPDR |=  ((1<<(12*2))|(1<<(13*2))|(1<<(14*2))|(1<<(15*2))); 
+
+ 
+
+    SYSCFG->EXTICR[0] &= ~0xFFFF; 
+
+    SYSCFG->EXTICR[1] &= ~(0xF << 8); 
+
+    SYSCFG->EXTICR[3] = 0x1111; 
+
+ 
+
+    EXTI->IMR |= 0xF04F; 
+
+    EXTI->FTSR |= 0xF04F; 
+
+ 
+
+    NVIC_EnableIRQ(EXTI0_IRQn); NVIC_EnableIRQ(EXTI1_IRQn); 
+
+    NVIC_EnableIRQ(EXTI2_IRQn); NVIC_EnableIRQ(EXTI3_IRQn); 
+
+    NVIC_EnableIRQ(EXTI9_5_IRQn); 
+
+    NVIC_EnableIRQ(EXTI15_10_IRQn); 
+
+} 
+
+ 
+
+int main(void) { 
+
+    SystemCoreClockUpdate(); 
+
+    SysTick_Config(SystemCoreClock / 1000); 
+
+ 
+
+    Input_Init(); 
+
+    LED_Init(); 
+
+    Audio_Init(); 
+
+    LCD_Init(); 
+
+ 
+
+    int Level = 1; 
+
+ 
+
+    while (1) { 
+
+        LCD_Cmd(0x80); LCD_String("PRESS START!    "); 
+
+        LCD_Cmd(0xC0); LCD_String("TO PLAY GAME    "); 
+
+ 
+
+        while ((GPIOA->IDR & (1 << 8))) { 
+
+             Seed++; 
+
+             Delay_ms(10); 
+
+        } 
+
+ 
+
+        LCD_Cmd(0x01); LCD_String("READY..."); 
+
+        Music_Start(); 
+
+ 
+
+        int Score = 0; 
+
+        int TimeLeft = 60000; 
+
+        int LastLED = -1; 
+
+ 
+
+        while (TimeLeft > 0) { 
+
+            Speed = 1300 - (Level * 100); 
+
+            LCD_Show(Score, TimeLeft / 1000, Level); 
+
+ 
+
+            int RandLED; 
+
+            do { RandLED = GetRandom() % 9; } while (RandLED == LastLED); 
+
+            LastLED = RandLED; 
+
+ 
+
+            LED_Set(1 << RandLED); 
+
+            Input = -1; 
+
+ 
+
+            int Hit = 0; 
+
+            int Spent = 0; 
+
+            int Step = 10; 
+
+ 
+
+            for (int t = 0; t < Speed; t += Step) { 
+
+                if (Input == RandLED) { 
+
+                    Hit = 1; Score++; 
+
+                    LED_Set(0); 
+
+                    Beep(2000, 100); 
+
+                    Spent = t; 
+
+                    Input = -1; 
+
+ 
+
+                    if (Score > 0 && Score % 10 == 0) { 
+
+                        Level++; 
+
+                        TimeLeft = 60000; 
+
+                        Beep(3000, 200); 
+
+                    } 
+
+                    break; 
+
+                } 
+
+                else if (Input != -1 && Input != RandLED) { 
+
+                    Beep(200, 300); 
+
+                    if(Level > 1) Level--; 
+
+                    Score = 0; 
+
+                    TimeLeft = 60000; 
+
+ 
+
+                    LCD_Cmd(0x01); LCD_String("WRONG INPUT!"); 
+
+                    Delay_ms(1000); 
+
+                    Input = -1; 
+
+                    break; 
+
+                } 
+
+                Delay_ms(Step); 
+
+            } 
+
+ 
+
+            if (!Hit && Input == -1) { 
+
+                Spent = Speed; 
+
+            } 
+
+ 
+
+            TimeLeft -= Spent; 
+
+            LED_Set(0); 
+
+            Delay_ms(150); TimeLeft -= 150; 
+
+        } 
+
+ 
+
+        LCD_Cmd(0x01); LCD_String("GAME OVER!"); 
+
+        LCD_Cmd(0xC0); LCD_String("Score: "); 
+
+        LCD_Data((Score/10)+'0'); LCD_Data((Score%10)+'0'); 
+
+        Beep(1000, 500); Delay_ms(3000); 
+
+    } 
+
+} 
